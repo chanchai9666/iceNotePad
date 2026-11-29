@@ -13,6 +13,9 @@ public struct TabBarWidthPreferenceKey: PreferenceKey {
 public struct TabBarView: View {
     @ObservedObject public var tabManager: TabManager
     public var explicitAvailableWidth: CGFloat? = nil
+    public var isSidebarVisible: Bool = false
+    public var onToggleSidebar: (() -> Void)? = nil
+    public var onFileRenamed: ((URL, URL) -> Void)? = nil
 
     @State private var measuredWidth: CGFloat = 800
     @State private var tabToRename: NoteTab?
@@ -38,9 +41,18 @@ public struct TabBarView: View {
         public let row2NeedsScroll: Bool
     }
 
-    public init(tabManager: TabManager, availableWidth: CGFloat? = nil) {
+    public init(
+        tabManager: TabManager,
+        availableWidth: CGFloat? = nil,
+        isSidebarVisible: Bool = false,
+        onToggleSidebar: (() -> Void)? = nil,
+        onFileRenamed: ((URL, URL) -> Void)? = nil
+    ) {
         self.tabManager = tabManager
         self.explicitAvailableWidth = availableWidth
+        self.isSidebarVisible = isSidebarVisible
+        self.onToggleSidebar = onToggleSidebar
+        self.onFileRenamed = onFileRenamed
     }
 
     public func handleEmptyAreaDoubleClick() {
@@ -119,6 +131,25 @@ public struct TabBarView: View {
         }
     }
 
+    private var sidebarToggleButton: some View {
+        Button(action: {
+            onToggleSidebar?()
+        }) {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(isSidebarVisible ? .accentColor : .secondary)
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(isSidebarVisible ? Color.accentColor.opacity(0.12) : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 6)
+        .help("Toggle Saved Files Sidebar (Cmd+B)")
+    }
+
     private var newTabButton: some View {
         Button(action: {
             withAnimation(.easeInOut(duration: 0.15)) {
@@ -149,7 +180,7 @@ public struct TabBarView: View {
                 },
                 onClose: {
                     withAnimation(.easeInOut(duration: 0.12)) {
-                        tabManager.closeTab(id: tab.id)
+                        _ = FileOperations.requestCloseTab(id: tab.id, tabManager: tabManager)
                     }
                 },
                 onDuplicate: {
@@ -161,7 +192,18 @@ public struct TabBarView: View {
                     tabToRename = tab
                     renameInput = tab.title
                     isShowingRenameAlert = true
-                }
+                },
+                onRevealInFinder: tab.fileURL.map { url in
+                    { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                },
+                onCloseOthers: tabManager.tabs.count > 1 ? {
+                    let otherIds = tabManager.tabs.filter { $0.id != tab.id }.map(\.id)
+                    for otherId in otherIds {
+                        if !FileOperations.requestCloseTab(id: otherId, tabManager: tabManager) {
+                            break
+                        }
+                    }
+                } : nil
             )
             .id(tab.id)
         }
@@ -181,9 +223,14 @@ public struct TabBarView: View {
         tabs: [NoteTab],
         tabWidth: CGFloat,
         needsScroll: Bool,
-        showPlusButton: Bool
+        showPlusButton: Bool,
+        showSidebarToggle: Bool = false
     ) -> some View {
         HStack(spacing: 0) {
+            if showSidebarToggle && onToggleSidebar != nil {
+                sidebarToggleButton
+            }
+
             if needsScroll {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -232,7 +279,8 @@ public struct TabBarView: View {
     }
 
     public var body: some View {
-        let metrics = calculateTabMetrics(availableWidth: effectiveAvailableWidth, tabs: tabManager.tabs)
+        let sidebarReserve: CGFloat = (onToggleSidebar != nil) ? 30 : 0
+        let metrics = calculateTabMetrics(availableWidth: max(0, effectiveAvailableWidth - sidebarReserve), tabs: tabManager.tabs)
 
         VStack(spacing: 0) {
             if metrics.isTwoRows {
@@ -240,7 +288,8 @@ public struct TabBarView: View {
                     tabs: metrics.row1Tabs,
                     tabWidth: metrics.row1TabWidth,
                     needsScroll: metrics.row1NeedsScroll,
-                    showPlusButton: false
+                    showPlusButton: false,
+                    showSidebarToggle: true
                 )
 
                 Rectangle()
@@ -251,14 +300,16 @@ public struct TabBarView: View {
                     tabs: metrics.row2Tabs,
                     tabWidth: metrics.row2TabWidth,
                     needsScroll: metrics.row2NeedsScroll,
-                    showPlusButton: true
+                    showPlusButton: true,
+                    showSidebarToggle: false
                 )
             } else {
                 renderTabRow(
                     tabs: metrics.row1Tabs,
                     tabWidth: metrics.row1TabWidth,
                     needsScroll: metrics.row1NeedsScroll,
-                    showPlusButton: true
+                    showPlusButton: true,
+                    showSidebarToggle: true
                 )
             }
         }
@@ -288,8 +339,14 @@ public struct TabBarView: View {
             TextField("New file name", text: $renameInput)
             Button("Rename") {
                 if let tab = tabToRename {
+                    let oldURL = tab.fileURL
                     do {
                         try tabManager.renameTab(id: tab.id, newName: renameInput)
+                        if let oldURL = oldURL,
+                           let newURL = tabManager.tabs.first(where: { $0.id == tab.id })?.fileURL,
+                           newURL != oldURL {
+                            onFileRenamed?(oldURL, newURL)
+                        }
                     } catch {
                         renameErrorMessage = error.localizedDescription
                         isShowingErrorAlert = true
@@ -320,6 +377,8 @@ public struct TabItemView: View {
     public let onClose: () -> Void
     public let onDuplicate: () -> Void
     public let onRename: () -> Void
+    public let onRevealInFinder: (() -> Void)?
+    public let onCloseOthers: (() -> Void)?
 
     @State private var isHovering = false
 
@@ -330,7 +389,9 @@ public struct TabItemView: View {
         onSelect: @escaping () -> Void,
         onClose: @escaping () -> Void,
         onDuplicate: @escaping () -> Void,
-        onRename: @escaping () -> Void
+        onRename: @escaping () -> Void,
+        onRevealInFinder: (() -> Void)? = nil,
+        onCloseOthers: (() -> Void)? = nil
     ) {
         self.tab = tab
         self.width = width
@@ -339,6 +400,8 @@ public struct TabItemView: View {
         self.onClose = onClose
         self.onDuplicate = onDuplicate
         self.onRename = onRename
+        self.onRevealInFinder = onRevealInFinder
+        self.onCloseOthers = onCloseOthers
     }
 
     public var tooltipText: String {
@@ -353,7 +416,7 @@ public struct TabItemView: View {
             // Unsaved indicator
             if tab.isModified {
                 Circle()
-                    .fill(Color.primary.opacity(0.6))
+                    .fill(Color.accentColor.opacity(0.9))
                     .frame(width: 6, height: 6)
             }
 
@@ -367,29 +430,40 @@ public struct TabItemView: View {
 
             Spacer(minLength: 0)
 
-            // Close button 'x'
+            // Close button 'x' (shown on active tab or on hover)
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundColor(isHovering || isActive ? .primary : .secondary.opacity(0.7))
                     .frame(width: 14, height: 14)
-                    .contentShape(Rectangle())
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .opacity(isHovering || isActive ? 1.0 : 0.6)
+            .opacity(isHovering || isActive ? 1.0 : 0.0)
+            .animation(.easeInOut(duration: 0.12), value: isHovering || isActive)
             .help("Close Tab (Cmd+W)")
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .frame(width: width, height: 26)
         .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(isActive ? Color(NSColor.controlBackgroundColor) : (isHovering ? Color(NSColor.controlBackgroundColor).opacity(0.5) : Color.clear))
+            Capsule()
+                .fill(isActive ? Color(NSColor.controlBackgroundColor) : (isHovering ? Color.primary.opacity(0.06) : Color.clear))
+                .shadow(color: isActive ? Color.black.opacity(0.22) : Color.clear, radius: 3, x: 0, y: 1)
                 .animation(.easeInOut(duration: 0.15), value: isActive)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(isActive ? Color(NSColor.separatorColor).opacity(0.5) : Color.clear, lineWidth: 1)
+            Capsule()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: isActive
+                            ? [Color.primary.opacity(0.18), Color.primary.opacity(0.05)]
+                            : [Color.clear, Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
                 .animation(.easeInOut(duration: 0.15), value: isActive)
         )
         .contentShape(Rectangle())
@@ -404,9 +478,19 @@ public struct TabItemView: View {
             Button(action: onDuplicate) {
                 Label("Duplicate Tab", systemImage: "doc.on.doc")
             }
+            if let onRevealInFinder = onRevealInFinder {
+                Button(action: onRevealInFinder) {
+                    Label("Reveal in Finder", systemImage: "folder")
+                }
+            }
             Divider()
             Button(action: onClose) {
                 Label("Close Tab", systemImage: "xmark")
+            }
+            if let onCloseOthers = onCloseOthers {
+                Button(action: onCloseOthers) {
+                    Label("Close Other Tabs", systemImage: "xmark.square")
+                }
             }
         }
         .onHover { hovering in

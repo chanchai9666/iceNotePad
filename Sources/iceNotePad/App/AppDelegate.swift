@@ -7,8 +7,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public var tabManager: TabManager? {
         didSet { flushPendingURLs() }
     }
+    public var onReopenMainWindow: (() -> Void)?
 
     private var pendingURLs: [URL] = []
+
+    public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return true
+    }
+
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        let hasMainWindow = sender.windows.contains { $0.isVisible && $0.canBecomeMain }
+        if !flag || !hasMainWindow {
+            onReopenMainWindow?()
+        }
+        return true
+    }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
         Task { @MainActor in
@@ -30,10 +43,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     private func open(_ urls: [URL]) {
         guard let tabManager = tabManager else { return }
+        if NSApplication.shared.windows.allSatisfy({ !($0.isVisible && $0.canBecomeMain) }) {
+            onReopenMainWindow?()
+        }
         for url in urls {
             do {
                 let result = try FileOperations.readFileContent(from: url)
                 tabManager.openDocument(url: url, content: result.content, encoding: result.encoding)
+            } catch is CancellationError {
+                continue
             } catch {
                 FileOperations.showErrorAlert(
                     title: "Failed to open file",

@@ -15,34 +15,62 @@ public struct FindNavigationRequest: Equatable, Sendable {
     }
 }
 
+public enum ReplaceMode: Equatable, Sendable {
+    case single(range: NSRange, replacement: String)
+    case all(searchText: String, replacement: String, matchCase: Bool)
+}
+
+public struct ReplaceRequest: Equatable, Sendable {
+    public let mode: ReplaceMode
+    public let token: UUID
+
+    public init(mode: ReplaceMode, token: UUID = UUID()) {
+        self.mode = mode
+        self.token = token
+    }
+}
+
 public struct FindReplaceBarView: View {
     @Binding public var isPresented: Bool
     @Binding public var text: String
     @Binding public var targetRange: NSRange?
     @Binding public var focusTrigger: UUID
     @Binding public var navigationRequest: FindNavigationRequest?
+    @Binding public var replaceRequest: ReplaceRequest?
+    public var useEditorReplace: Bool
+    @Binding public var searchText: String
 
     @FocusState private var isSearchFieldFocused: Bool
 
-    @State private var searchText: String = ""
     @State private var replaceText: String = ""
     @State private var isReplaceExpanded: Bool = false
     @State private var matchCase: Bool = false
     @State private var matchCount: Int = 0
     @State private var currentMatchIndex: Int = 0
+    @State private var isExpandHovering: Bool = false
 
     public init(
         isPresented: Binding<Bool>,
         text: Binding<String>,
         targetRange: Binding<NSRange?> = .constant(nil),
         focusTrigger: Binding<UUID> = .constant(UUID()),
-        navigationRequest: Binding<FindNavigationRequest?> = .constant(nil)
+        navigationRequest: Binding<FindNavigationRequest?> = .constant(nil),
+        replaceRequest: Binding<ReplaceRequest?> = .constant(nil),
+        useEditorReplace: Bool = false,
+        searchText: Binding<String>? = nil
     ) {
         self._isPresented = isPresented
         self._text = text
         self._targetRange = targetRange
         self._focusTrigger = focusTrigger
         self._navigationRequest = navigationRequest
+        self._replaceRequest = replaceRequest
+        self.useEditorReplace = useEditorReplace
+        if let searchText = searchText {
+            self._searchText = searchText
+        } else {
+            self._searchText = .constant("")
+        }
     }
 
     private func findMatches() -> [Range<String.Index>] {
@@ -105,18 +133,29 @@ public struct FindReplaceBarView: View {
         let matches = findMatches()
         guard !matches.isEmpty, currentMatchIndex < matches.count else { return }
         let range = matches[currentMatchIndex]
-        text.replaceSubrange(range, with: replaceText)
-        updateMatchCount()
+        if useEditorReplace {
+            let nsRange = NSRange(range, in: text)
+            replaceRequest = ReplaceRequest(mode: .single(range: nsRange, replacement: replaceText))
+        } else {
+            text.replaceSubrange(range, with: replaceText)
+            updateMatchCount()
+        }
     }
 
     private func replaceAll() {
         guard !searchText.isEmpty else { return }
-        if matchCase {
-            text = text.replacingOccurrences(of: searchText, with: replaceText)
+        if useEditorReplace {
+            replaceRequest = ReplaceRequest(
+                mode: .all(searchText: searchText, replacement: replaceText, matchCase: matchCase)
+            )
         } else {
-            text = text.replacingOccurrences(of: searchText, with: replaceText, options: .caseInsensitive)
+            if matchCase {
+                text = text.replacingOccurrences(of: searchText, with: replaceText)
+            } else {
+                text = text.replacingOccurrences(of: searchText, with: replaceText, options: .caseInsensitive)
+            }
+            updateMatchCount()
         }
-        updateMatchCount()
     }
 
     public var body: some View {
@@ -129,11 +168,20 @@ public struct FindReplaceBarView: View {
                     }
                 }) {
                     Image(systemName: isReplaceExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.secondary)
-                        .frame(width: 16, height: 16)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(isExpandHovering ? .primary : .secondary)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(isExpandHovering ? Color.primary.opacity(0.08) : Color.clear)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 5))
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering in
+                    isExpandHovering = hovering
+                }
+                .help("Toggle Replace")
 
                 HStack {
                     Image(systemName: "magnifyingglass")
@@ -211,7 +259,8 @@ public struct FindReplaceBarView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.secondary)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Close (Esc)")
@@ -220,7 +269,7 @@ public struct FindReplaceBarView: View {
             // Replace Row
             if isReplaceExpanded {
                 HStack(spacing: 8) {
-                    Spacer().frame(width: 16)
+                    Spacer().frame(width: 24)
 
                     HStack {
                         Image(systemName: "pencil")
@@ -268,11 +317,13 @@ public struct FindReplaceBarView: View {
             alignment: .bottom
         )
         .onAppear {
+            updateMatchCount()
             DispatchQueue.main.async {
                 isSearchFieldFocused = true
             }
         }
         .onChange(of: focusTrigger) { _ in
+            updateMatchCount()
             DispatchQueue.main.async {
                 isSearchFieldFocused = true
             }

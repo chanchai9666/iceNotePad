@@ -129,4 +129,19 @@ final class PlainTextEditorTests: XCTestCase {
         XCTAssertEqual(textView.characterOffset(for: TextPosition(line: 99, column: 1)), textView.string.utf16.count)
         XCTAssertEqual(textView.characterOffset(for: TextPosition(line: 1, column: 999)), textView.string.utf16.count)
     }
+
+    func testApplyUndoableReplacePreservesUndoHistory() {
+        let textView = PlainTextView()
+        let window = NSWindow()
+        window.contentView = textView
+        textView.allowsUndo = true
+        textView.string = "foo bar foo"
+
+        textView.applyUndoableReplace(.all(searchText: "foo", replacement: "baz", matchCase: true))
+        XCTAssertEqual(textView.string, "baz bar baz")
+        XCTAssertTrue(textView.undoManager?.canUndo == true)
+
+        textView.undoManager?.undo()
+        XCTAssertEqual(textView.string, "foo bar foo")
+    }
 }

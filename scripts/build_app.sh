@@ -82,6 +82,10 @@ cat << 'EOF' > "$CONTENTS_DIR/Info.plist"
                 <string>public.plain-text</string>
                 <string>public.utf8-plain-text</string>
                 <string>public.text</string>
+                <string>public.source-code</string>
+                <string>public.json</string>
+                <string>net.daringfireball.markdown</string>
+                <string>com.apple.log</string>
             </array>
         </dict>
     </array>

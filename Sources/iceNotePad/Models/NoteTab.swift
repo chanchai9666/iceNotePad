@@ -15,6 +15,7 @@ public struct NoteTab: Identifiable, Codable, Equatable, Sendable {
     public var title: String
     public var content: String
     public var fileURL: URL?
+    public var fileModificationDate: Date?
     public var isModified: Bool
     public var cursorPosition: TextPosition
     public var encoding: TextEncoding
@@ -33,7 +34,7 @@ public struct NoteTab: Identifiable, Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, content, fileURL, isModified, cursorPosition, encodingName
+        case id, title, content, fileURL, fileModificationDate, isModified, cursorPosition, encodingName
         case cursorLine, cursorColumn
     }
 
@@ -50,6 +51,7 @@ public struct NoteTab: Identifiable, Codable, Equatable, Sendable {
         self.title = title
         self.content = content
         self.fileURL = fileURL
+        self.fileModificationDate = nil
         self.isModified = isModified
         self.cursorPosition = cursorPosition
         self.encoding = encoding
@@ -82,6 +84,7 @@ public struct NoteTab: Identifiable, Codable, Equatable, Sendable {
         self.title = try container.decode(String.self, forKey: .title)
         self.content = try container.decode(String.self, forKey: .content)
         self.fileURL = try container.decodeIfPresent(URL.self, forKey: .fileURL)
+        self.fileModificationDate = try container.decodeIfPresent(Date.self, forKey: .fileModificationDate)
         self.isModified = try container.decode(Bool.self, forKey: .isModified)
 
         if let position = try container.decodeIfPresent(TextPosition.self, forKey: .cursorPosition) {
@@ -101,6 +104,7 @@ public struct NoteTab: Identifiable, Codable, Equatable, Sendable {
         try container.encode(title, forKey: .title)
         try container.encode(content, forKey: .content)
         try container.encodeIfPresent(fileURL, forKey: .fileURL)
+        try container.encodeIfPresent(fileModificationDate, forKey: .fileModificationDate)
         try container.encode(isModified, forKey: .isModified)
         try container.encode(cursorPosition, forKey: .cursorPosition)
         try container.encode(encoding.rawValue, forKey: .encodingName)

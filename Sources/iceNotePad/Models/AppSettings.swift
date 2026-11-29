@@ -8,6 +8,7 @@ public class AppSettings: ObservableObject {
     @AppStorage("fontSize") public var fontSize: Double = 14.0
     @AppStorage("isMonospace") public var isMonospace: Bool = true
     @AppStorage("wordWrap") public var wordWrap: Bool = true
+    @AppStorage("isSidebarVisible") public var isSidebarVisible: Bool = false
 
     public let defaultFontSize: Double = 14.0
     public let minFontSize: Double = 8.0

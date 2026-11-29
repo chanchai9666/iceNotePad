@@ -80,6 +80,12 @@ public class TabManager: ObservableObject {
     }
 
     public func openDocument(url: URL, content: String, encoding: TextEncoding = .utf8) {
+        let standardized = url.standardizedFileURL
+        if let existing = tabs.first(where: { $0.fileURL?.standardizedFileURL == standardized }) {
+            activeTabId = existing.id
+            return
+        }
+
         if let active = activeTab, active.content.isEmpty, active.fileURL == nil {
             updateContent(for: active.id, newContent: content)
             markSaved(id: active.id, fileURL: url)
@@ -90,6 +96,11 @@ public class TabManager: ObservableObject {
             let tab = newTab(title: url.lastPathComponent, content: content, fileURL: url, encoding: encoding)
             markSaved(id: tab.id, fileURL: url)
         }
+    }
+
+    public func needsSaveConfirmation(for id: UUID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return false }
+        return tab.isModified && (!tab.content.isEmpty || tab.fileURL != nil)
     }
 
     public func closeTab(id: UUID) {
@@ -160,6 +171,7 @@ public class TabManager: ObservableObject {
         tabs[index].fileURL = fileURL
         tabs[index].title = fileURL.lastPathComponent
         tabs[index].isModified = false
+        tabs[index].fileModificationDate = FileOperations.fileModificationDate(for: fileURL)
     }
 
     @discardableResult
@@ -208,7 +220,13 @@ public class TabManager: ObservableObject {
     }
 
     private static func isValidFileName(_ name: String) -> Bool {
-        guard name != ".", name != ".." else { return false }
+        guard !name.isEmpty, name != ".", name != ".." else { return false }
+        if name.contains("/") || name.contains(":") || name.contains("\0") {
+            return false
+        }
+        if name.rangeOfCharacter(from: .controlCharacters) != nil {
+            return false
+        }
         return (name as NSString).lastPathComponent == name
     }
 
@@ -231,9 +249,14 @@ public class TabManager: ObservableObject {
     nonisolated private static func write(_ state: SessionState, to url: URL) {
         do {
             let dir = url.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            try FileManager.default.createDirectory(
+                at: dir,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
             let data = try JSONEncoder().encode(state)
             try data.write(to: url, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         } catch {
             // Silently ignore write failures if the directory was cleaned up or unavailable.
         }
