@@ -7,6 +7,7 @@ public struct SavedFilesSidebarView: View {
     public var onOpenURL: (URL) -> Void
 
     @State private var filterText: String = ""
+    @State private var isShowingClearConfirmation: Bool = false
 
     public init(
         recentFilesManager: RecentFilesManager,
@@ -44,7 +45,7 @@ public struct SavedFilesSidebarView: View {
 
                 if !recentFilesManager.entries.isEmpty {
                     Button("Clear") {
-                        recentFilesManager.clear()
+                        isShowingClearConfirmation = true
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 11))
@@ -136,6 +137,14 @@ public struct SavedFilesSidebarView: View {
         }
         .frame(width: 220)
         .background(Color(NSColor.windowBackgroundColor))
+        .alert("Clear Saved Files History?", isPresented: $isShowingClearConfirmation) {
+            Button("Clear", role: .destructive) {
+                recentFilesManager.clear()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes all entries from the Saved Files list. Your files on disk will not be deleted.")
+        }
     }
 }
 

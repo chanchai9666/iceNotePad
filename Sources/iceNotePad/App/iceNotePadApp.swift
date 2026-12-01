@@ -10,7 +10,7 @@ struct iceNotePadApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        WindowGroup(id: "main") {
+        Window("iceNotePad", id: "main") {
             MainWindowView(tabManager: tabManager, settings: settings, recentFilesManager: recentFilesManager)
                 .onAppear {
                     appDelegate.tabManager = tabManager
@@ -27,6 +27,7 @@ struct iceNotePadApp: App {
                     recentFilesManager.saveSync()
                 }
         }
+        .handlesExternalEvents(matching: [])
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unifiedCompact)
         .commands {

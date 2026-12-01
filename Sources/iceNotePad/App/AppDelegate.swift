@@ -43,7 +43,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     private func open(_ urls: [URL]) {
         guard let tabManager = tabManager else { return }
-        if NSApplication.shared.windows.allSatisfy({ !($0.isVisible && $0.canBecomeMain) }) {
+        if let existingWindow = NSApplication.shared.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
+            existingWindow.makeKeyAndOrderFront(nil)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        } else {
             onReopenMainWindow?()
         }
         for url in urls {
